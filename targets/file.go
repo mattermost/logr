@@ -3,6 +3,7 @@ package targets
 import (
 	"errors"
 	"io"
+	"time"
 
 	"github.com/mattermost/logr/v2"
 	"github.com/mattermost/logr/v2/internal/lumberjack"
@@ -76,4 +77,32 @@ func (f *File) Write(p []byte, rec *logr.LogRec) (int, error) {
 // Target queue is already drained when this is called.
 func (f *File) Shutdown() error {
 	return f.out.Close()
+}
+
+// FileBackup is a backup a file target made of its file when rotating it.
+type FileBackup struct {
+	// Path is the backup's path.
+	Path string
+	// Time is when the file was rotated, as kept in the backup's name: in local
+	// time, to the millisecond.
+	Time time.Time
+	// Compressed reports whether the backup is gzip compressed.
+	Compressed bool
+}
+
+// FileBackups returns the backups a file target writing to filename made when
+// rotating it, newest first. While a backup exists both uncompressed and
+// compressed, as it does while it is being compressed, only the uncompressed
+// copy is returned, since only it is known to be complete. Temp files left by
+// compression and files that aren't backups are ignored.
+func FileBackups(filename string) ([]FileBackup, error) {
+	backups, err := lumberjack.Backups(filename, true)
+	if err != nil {
+		return nil, err
+	}
+	fileBackups := make([]FileBackup, len(backups))
+	for i, b := range backups {
+		fileBackups[i] = FileBackup{Path: b.Path, Time: b.Time, Compressed: b.Compressed}
+	}
+	return fileBackups, nil
 }
