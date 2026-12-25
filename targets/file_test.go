@@ -2,8 +2,11 @@ package targets_test
 
 import (
 	"bufio"
+	"compress/gzip"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +15,7 @@ import (
 	"github.com/mattermost/logr/v2/formatters"
 	"github.com/mattermost/logr/v2/targets"
 	"github.com/mattermost/logr/v2/test"
+	"github.com/stretchr/testify/require"
 )
 
 func ExampleFile() {
@@ -120,4 +124,49 @@ func fileContains(t *testing.T, filename string, text string) bool {
 		t.Error(err)
 	}
 	return false
+}
+
+func TestFileBackups(t *testing.T) {
+	for _, compress := range []bool{false, true} {
+		t.Run(fmt.Sprintf("compress=%v", compress), func(t *testing.T) {
+			filename := filepath.Join(t.TempDir(), "test.log")
+			tgt := targets.NewFileTarget(targets.FileOptions{Filename: filename, MaxSize: 1, Compress: compress})
+
+			// Two writes of more than half of MaxSize rotate the file once.
+			before := time.Now().Truncate(time.Millisecond)
+			chunk := []byte(strings.Repeat("x", 600*1024) + "\n")
+			for range 2 {
+				_, err := tgt.Write(chunk, nil)
+				require.NoError(t, err)
+			}
+			after := time.Now()
+			require.NoError(t, tgt.Shutdown())
+
+			var backups []targets.FileBackup
+			require.Eventually(t, func() bool {
+				var err error
+				backups, err = targets.FileBackups(filename)
+				return err == nil && len(backups) == 1 && backups[0].Compressed == compress
+			}, 10*time.Second, 50*time.Millisecond, "no backup found")
+
+			b := backups[0]
+			require.Equal(t, filepath.Dir(filename), filepath.Dir(b.Path))
+			require.Equal(t, compress, strings.HasSuffix(b.Path, ".gz"))
+			require.False(t, b.Time.Before(before), "backup time %v before rotation at %v", b.Time, before)
+			require.False(t, b.Time.After(after), "backup time %v after rotation at %v", b.Time, after)
+
+			// The backup holds the first write, the file the second.
+			f, err := os.Open(b.Path)
+			require.NoError(t, err)
+			defer f.Close()
+			var r io.Reader = f
+			if compress {
+				r, err = gzip.NewReader(f)
+				require.NoError(t, err)
+			}
+			data, err := io.ReadAll(r)
+			require.NoError(t, err)
+			require.Equal(t, chunk, data)
+		})
+	}
 }

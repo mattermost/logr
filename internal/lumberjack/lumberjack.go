@@ -7,6 +7,8 @@
 //   - chown no longer creates or truncates the target file.
 //   - Mills for the same file are serialized across Logger instances in the
 //     process, and the mill goroutine exits when idle instead of leaking.
+//   - Backups lists a Logger's backups, so callers outside the package needn't
+//     copy how they are named (MM-73292).
 //
 // Lumberjack is intended to be one part of a logging infrastructure.
 // It is not an all-in-one solution, but instead is a pluggable
