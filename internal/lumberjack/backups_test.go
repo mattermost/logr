@@ -54,6 +54,21 @@ func TestBackups(t *testing.T) {
 		equals(Backup{Path: oldest, Time: base.Add(-3 * time.Hour), Compressed: true}, backups[2], t)
 	})
 
+	t.Run("log file named .gz", func(t *testing.T) {
+		filename := filepath.Join(t.TempDir(), "foo.gz")
+		isNil(os.WriteFile(filename, []byte("current"), 0600), t)
+		older := writeBackup(t, filename, base.Add(-2*time.Hour), "")
+		newer := writeBackup(t, filename, base.Add(-time.Hour), "")
+		// both copies of the older backup, placed by another process
+		writeBackup(t, filename, base.Add(-2*time.Hour), compressSuffix)
+
+		backups, err := Backups(filename, true)
+		isNil(err, t)
+		equals(2, len(backups), t)
+		equals(Backup{Path: newer, Time: base.Add(-time.Hour), Compressed: false}, backups[0], t)
+		equals(Backup{Path: older, Time: base.Add(-2 * time.Hour), Compressed: false}, backups[1], t)
+	})
+
 	t.Run("both copies while compressing", func(t *testing.T) {
 		filename := filepath.Join(t.TempDir(), "foo.log")
 		// Several backups with both copies, so a result that depended on the

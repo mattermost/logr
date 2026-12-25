@@ -33,6 +33,7 @@ func Backups(filename string, localTime bool) ([]Backup, error) {
 	}
 
 	dir := l.dir()
+	prefix, ext := l.prefixAndExt()
 	backups := make([]Backup, 0, len(files))
 	// index maps a backup's uncompressed name to its position in backups.
 	index := make(map[string]int, len(files))
@@ -41,7 +42,14 @@ func Backups(filename string, localTime bool) ([]Backup, error) {
 			continue
 		}
 		name := f.Name()
-		base, compressed := strings.CutSuffix(name, compressSuffix)
+		// Classified as oldLogFiles does: a name that parses with the file's own
+		// extension is uncompressed, even when that extension is compressSuffix.
+		base := name
+		_, err := l.timeFromName(name, prefix, ext)
+		compressed := err != nil
+		if compressed {
+			base = strings.TrimSuffix(name, compressSuffix)
+		}
 		b := Backup{Path: filepath.Join(dir, name), Time: f.timestamp, Compressed: compressed}
 		if i, ok := index[base]; ok {
 			if backups[i].Compressed && !compressed {
